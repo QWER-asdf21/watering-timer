@@ -621,13 +621,26 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
     const allowed = e + 1e-9 >= T/30;
 
     /* 三种状态，三种走法：
-         水满 e = 0        —— 本来就在加速里，remLeft/1.25；
-         够阈值 e ≥ TH     —— 立刻交一趟 e/4（封顶剩余），余下 /1.25；
-         不够 e < TH       —— 先按 1:1 等 (TH − e) 分钟，缺口涨到阈值再交一趟 TH/4，余下 /1.25；
+         水满 e = 0        —— 缺口为 0，这一趟浇不出去，先按 1:1 等 TH；
+         够阈值 e ≥ TH     —— 立刻交一趟 e/4（封顶剩余），余下按 tail() 走；
+         不够 e < TH       —— 先按 1:1 等 (TH − e) 分钟，缺口涨到阈值再交一趟 TH/4，余下按 tail()；
                               剩余连等待都不够，就自然走完（remLeft ≤ wait）。
        26m / 水 9h54m 就是第三种：等 18m 到 64m，交 16m，剩下的 8m 被这一趟吃掉。 */
     const TH = T/30;
     const full = e <= 1e-9;
+
+    /* 交完那一趟之后，剩下这段怎么走：
+         剩余 ≥ TH   —— 还能再攒出一趟水，按 1.25x；
+         剩余 < TH   —— 这是最后一趟，看手里还剩多少水：
+                        水盖得住这段（8h40m 撑 48 分钟）→ 仍是 1.25x；
+                        水已经见底（水干 → 0 < 剩余）→ 只能 1:1。
+       32:00 / 水 0 / 9/10 T：3h12m − 2h40m = 32m，水 0 < 32 → 1:1 → 左边 +32m。
+       48m / 水 8:40 / 0 T  ：48 − 30 = 18m，水 520m ≥ 18m → 1.25x → +14m24s。 */
+    function tail(rest, waterLeft){
+      if(rest <= 1e-9) return 0;
+      if(rest < TH - 1e-9 && waterLeft < rest - 1e-9) return rest;
+      return rest/1.25;
+    }
 
     function planFrom(remLeft, ee){
       if(remLeft <= 1e-9) return 0;
@@ -638,12 +651,12 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
          左右两栏都该是 32 分钟，不该是 25.6。 */
       if(ee + 1e-9 >= TH){
         const c = Math.min(ee/4, remLeft);
-        return (remLeft - c)/1.25;
+        return tail(remLeft - c, w);
       }
       const wait = TH - ee;
       if(remLeft <= wait + 1e-9) return remLeft;
       const c = Math.min(TH/4, remLeft - wait);
-      return wait + (remLeft - wait - c)/1.25;
+      return wait + tail(remLeft - wait - c, Math.max(0, w - wait));
     }
     function planAt(rem){ return anchor + planFrom(Math.max(0, R - rem), e)*H; }
     const finish = planAt(0);
