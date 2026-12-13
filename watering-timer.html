@@ -631,7 +631,11 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
 
     function planFrom(remLeft, ee){
       if(remLeft <= 1e-9) return 0;
-      if(ee <= 1e-9) return remLeft/1.25;
+      /* 水满（ee = 0）不再当成「正在加速」。
+         水满时缺口为 0，连阈值都没到，这一趟根本浇不出去，眼下没有任何加速来源，
+         要先按 1:1 等 TH 分钟把缺口涨出来，才谈得上交那一趟。
+         29h20m / 水 10h40m、到 9/10 只剩 32 分钟：32 < 64，还在等的过程里，
+         左右两栏都该是 32 分钟，不该是 25.6。 */
       if(ee + 1e-9 >= TH){
         const c = Math.min(ee/4, remLeft);
         return (remLeft - c)/1.25;
@@ -645,7 +649,7 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
     const finish = planAt(0);
 
     /* 渲染与验算用的中间量 */
-    const wait = (!allowed && !full) ? Math.min(TH - e, R) : 0;
+    const wait = !allowed ? Math.min(TH - e, R) : 0;
     const cut = allowed ? Math.min(e/4, R)
               : (R > wait + 1e-9 ? Math.min(TH/4, R - wait) : 0);
     const R2 = Math.max(0, R - wait - cut);
@@ -662,7 +666,11 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
     const nodes = NODE_DEFS.map(d=>{
       const rem = d.frac * T;
       const passed = R - rem <= 1e-6;                  /* 当前就已低于该节点 */
-      const hit = !passed && R2 - rem <= 1e-6;         /* 一浇就被越过 */
+      /* 「被一趟浇水越过」要同时成立两个条件：节点不在自然段里先到（rem < R − wait），
+         且落在被这一趟减掉的那一截里（rem > R2）。
+         只判后半句会把「32 分钟后就到、可那一趟要等到 64 分钟后才交」的节点也算成越过，
+         时刻被写成浇水那一刻（+1h03m），比自然到达还晚——那是错的。 */
+      const hit = !passed && rem < R - wait - 1e-6 && rem > R2 - 1e-6;
       return {
         frac:d.frac, label:d.label, rem:rem, passed:passed, hit:hit,
         at: passed ? null : (hit ? anchor + wait*H : planAt(rem)),
@@ -693,8 +701,10 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
     const enoughForLast = R > W + T/12 + 1e-9;
     const lwElapsed = (finish - anchor)/H;
     let lwSave, lwTime;
-    if(!allowed && !full){
-      /* 够不着阈值：末次就是「等满阈值那一下」，固定减 TH/4，时刻 = 等到的那刻 */
+    if(!allowed && (!full || !enoughForLast)){
+      /* 够不着阈值：末次就是「等满阈值那一下」，固定减 TH/4，时刻 = 等到的那刻。
+         水满（full）且剩余够长时不走这条——那时最优是拖到水将干再补满一趟，减 T/12，
+         交给下面的 enoughForLast。水满且剩余连阈值都等不到，就是浇不了，减 0。 */
       lwSave = R > wait + 1e-9 ? TH/4 : 0;
       lwTime = anchor + wait*H;
     } else if(enoughForLast){
@@ -706,7 +716,7 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
     }
 
     S.plan = {T,W,R,w,e,allowed,full,wait,cut,TH,anchor,R2,nodes,finish,lwSave,lwTime,
-              blocked: !allowed && !full,
+              blocked: !allowed,
               natEnd,noWaterEnd,chain,need:cut,shown:e/4};
   }
 
@@ -786,7 +796,9 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
 
     const ch = el('chain');
     if(p.blocked){
-      ch.innerHTML = '<div class="chain-empty">还差 '+hm((p.TH - p.e)*60)+' 到阈值，到点浇一趟减 '+hm(p.TH/4*60)+'。</div>';
+      ch.innerHTML = p.R > p.wait + 1e-9
+        ? '<div class="chain-empty">还差 '+hm((p.TH - p.e)*60)+' 到阈值，到点浇一趟减 '+hm(p.TH/4*60)+'。</div>'
+        : '<div class="chain-empty">剩余等不到阈值，这一趟自然走完。</div>';
     } else if(!p.chain.length){
       ch.innerHTML = '<div class="chain-empty">已到 0，无需再浇。</div>';
     } else {
