@@ -37,3 +37,7 @@ git push
 ```
 
 推送后 GitHub Pages 会自动重新发布，等一两分钟刷新页面就能看到新版。
+
+## 许可
+
+MIT License，随便用。
