@@ -691,14 +691,42 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
       };
     });
 
-    /* 链条：自 0 时刻按 W 倒排；不足一格时把「现在」作为唯一一次 */
+    /* 第三页的链条：从「现在」正向推，一桶一桶走，不再从 finish 倒排。
+       每一步先看缺口：够阈值才浇得出去，不够就等它涨（没浇过水时 1:1，浇过是 1.25x）。
+       够阈值之后只有两种走法：
+         等到水干那一刻浇 —— 缺口满 W，一趟减满 T/12，最省；
+         现在就浇         —— 水活不到干（剩余比手里水还少），只能吃当前缺口那一档。
+       每格记下真实时刻与该趟减时；时刻 = 锚点 + 累计实时。
+       满桶正好盖 W 分钟倒计时，所以一档 = W + T/12，档数就是浇水次数。 */
     const chain = [];
-    if(R2 > 1e-6){
-      const N = Math.floor((finish - anchor)/(W*H) + 1e-9);
-      for(let k=N; k>=1; k--) chain.push({t:finish - k*W*H, k:k});
-      if(!chain.length) chain.push({t:anchor, k:0});
-      /* 水已干：等不到链条首格，现在就得补一次，头部再加一格「现在」 */
-      if(w <= 1e-6 && chain[0].k !== 0) chain.unshift({t:anchor, k:0});
+    {
+      const U = W + T/12;                       /* 一档：一桶 + 一趟满减 */
+      let Rc = R, wc = w, tc = 0, lit = false, guard = 0;
+      while(Rc > 1e-6 && guard++ < 16){
+        /* 浇过了、手里的水够跑完剩下的：一路 1.25x 到 0，不必再挤 */
+        if(lit && wc + 1e-9 >= Rc){ tc += 0.8*Rc; Rc = 0; break; }
+        const ec = W - wc;
+        /* 还浇不出去：等缺口涨到阈值 */
+        if(ec < TH - 1e-9){
+          const run = Math.min(TH - ec, Rc);
+          tc += run * (lit ? 0.8 : 1);
+          Rc -= run; wc = Math.max(0, wc - run);
+          continue;
+        }
+        const kk = Math.max(1, Math.ceil(Rc/U - 1e-9));
+        const Bb = (kk - 1)*U;
+        const dry = wc > 1e-6 && wc < Rc - 1e-9 && Rc - wc - T/12 < Bb - 1e-9;
+        if(dry){
+          tc += 0.8*wc; Rc -= wc; wc = 0;
+          const cut = Math.min(T/12, Rc);
+          chain.push({t:anchor + tc*H, cut:cut});
+          Rc -= cut; wc = W; lit = true;
+        } else {
+          const cut = Math.min(ec/4, Rc);
+          chain.push({t:anchor + tc*H, cut:cut});
+          Rc -= cut; wc = W; lit = true;
+        }
+      }
     }
 
     /* 0T 右侧第三行：末次那一趟水「省下多少」+「在第几刻浇」。
@@ -812,16 +840,20 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
       ch.innerHTML = p.R > p.wait + 1e-9
         ? '<div class="chain-empty">还差 '+hm((p.TH - p.e)*60)+' 到阈值，到点浇一趟减 '+hm(p.TH/4*60)+'。</div>'
         : '<div class="chain-empty">剩余等不到阈值，这一趟自然走完。</div>';
-    } else if(!p.chain.length){
+    } else if(p.R <= 1e-6){
       ch.innerHTML = '<div class="chain-empty">已到 0，无需再浇。</div>';
+    } else if(!p.chain.length){
+      ch.innerHTML = '<div class="chain-empty">手里的水能撑到 0，这一路不用再浇。</div>';
     } else {
       const last = p.chain.length - 1;
       ch.innerHTML = p.chain.map((c,i)=>{
-        const isNow = c.k === 0;
-        const lab = i===0 ? (isNow ? '现在' : '下一次') : (i===last ? '最后 1 次' : '第 '+(last-i+1)+' 次');
+        const isNow = (c.t - p.anchor) < 60e3;
+        const lab = i===0
+          ? (isNow ? '现在' : '下一次')
+          : (i===last ? '最后 1 次' : '第 '+(i+1)+' 次');
         const cls = i===0 ? ' next' : (i===last ? ' last' : '');
-        const showGap = !(i===last && last > 0);
-        const gap = showGap ? '<span class="gk">距 0</span>'+hm((p.finish - c.t)/H*60) : '';
+        const rest = (p.finish - c.t)/H*60;
+        const gap = rest > 1 ? '<span class="gk">距 0</span>'+hm(rest) : '到 0';
         return '<div class="cr'+cls+'">'
           + '<div class="idx">'+lab+'</div>'
           + '<div class="when num"><span class="day">'+bjDay(c.t)+'</span>'+bjHM(c.t)+'</div>'
@@ -834,9 +866,15 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
       ? (p.R > p.wait + 1e-9
           ? '先按 1:1 等 '+hm(p.wait*60)+' 到阈值，再浇一趟减 '+hm(p.TH/4*60)+'。'
           : '等不到阈值就熟了，这一趟自然走完。')
-      : (p.chain.length === 1 && p.chain[0].k === 0)
-        ? '现在浇满一次 '+hm(p.W*60)+'，水能撑到 0 之后。'
-        : '每次浇满撑一次 '+hm(p.W*60)+'，末次浇完，水正好在 0 干涸。';
+      : !p.chain.length
+        ? '手里的水够撑到 0，一路 1.25x，不用再浇。'
+        : (function(){
+            const last = p.chain[p.chain.length-1];
+            const rest = (p.finish - last.t)/H*60;
+            const n = p.chain.length;
+            if(rest <= 1) return '共浇 '+n+' 次，末次浇完正好到 0。';
+            return '共浇 '+n+' 次，最后一趟减 '+hm(last.cut*60)+'，之后一路 1.25x 到 0。';
+          })();
 
     el('waterCount').textContent = p.blocked
       ? (p.R > p.wait + 1e-9 ? '1 次' : '0 次')
