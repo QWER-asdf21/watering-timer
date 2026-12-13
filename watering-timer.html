@@ -351,11 +351,11 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
         <div data-page-node-id="cVQfDUTYya2UZmYr4TTWeT" class="row">
           <div data-page-node-id="fY3eBmc1yn4qggxeRfjJqH" class="fields">
             <div data-page-node-id="sXIGOXF7iZl1UudX73m3Fi" class="fld">
-              <input data-page-node-id="fDvgzddYuGfyJBWHolO9Y2" id="rH" type="number" min="0" max="99" step="1" value="32" inputmode="numeric" aria-label="剩余时间 时">
+              <input data-page-node-id="fDvgzddYuGfyJBWHolO9Y2" id="rH" type="text" value="32" inputmode="numeric" autocomplete="off" spellcheck="false" aria-label="剩余时间 时">
               <span data-page-node-id="Bw1tA7XiikBA9glD7OMEIw" class="u">时</span>
             </div>
             <div data-page-node-id="xagjiItfyIRMIQUAvMcb13" class="fld">
-              <input data-page-node-id="LDAzAseOfR1nLiyRWZ1bLo" id="rM" type="number" min="0" max="59" step="1" value="00" inputmode="numeric" aria-label="剩余时间 分">
+              <input data-page-node-id="LDAzAseOfR1nLiyRWZ1bLo" id="rM" type="text" value="00" inputmode="numeric" autocomplete="off" spellcheck="false" aria-label="剩余时间 分">
               <span data-page-node-id="nJzpZvKBX7RR0QV8RGXMzF" class="u">分</span>
             </div>
               <div data-page-node-id="q7yLrNiS1M5t8z4sV3wMTt" class="stepper" role="group" aria-label="以 15 分钟调整当前剩余"><button data-page-node-id="Fp6TVuktS5KjF1n1o7taR1" type="button" data-for="r" data-step="15" aria-label="当前剩余增加 15 分钟" title="+15 分钟"><i data-page-node-id="etpsGwzU1IbaLCZFhWpDPO" class="tri up"></i></button><button data-page-node-id="HXL1jYraF8GxjebZycWfqE" type="button" data-for="r" data-step="-15" aria-label="当前剩余减少 15 分钟" title="−15 分钟"><i data-page-node-id="fSNumtFOT17Kwc18wBNghN" class="tri dn"></i></button></div>
@@ -372,11 +372,11 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
         <div data-page-node-id="gJwvdlfr0ZQfA1aqkXTCav" class="row">
           <div data-page-node-id="25mnVuGcSbj7JgxQDILxI2" class="fields">
             <div data-page-node-id="V61FBNysEi3dHBRZ9PmlF9" class="fld">
-              <input data-page-node-id="uqxUIrjDcK7S4mfSq83VeW" id="wH" type="number" min="0" max="99" step="1" value="0" inputmode="numeric" aria-label="湿润剩余 时">
+              <input data-page-node-id="uqxUIrjDcK7S4mfSq83VeW" id="wH" type="text" value="0" inputmode="numeric" autocomplete="off" spellcheck="false" aria-label="湿润剩余 时">
               <span data-page-node-id="CJLmjhVdsovSRnbql4e9jB" class="u">时</span>
             </div>
             <div data-page-node-id="JkLAwrz75r9Q8Hie9cTDTc" class="fld">
-              <input data-page-node-id="x8ugFJps7t1f6Ku6gbQwAZ" id="wM" type="number" min="0" max="59" step="1" value="00" inputmode="numeric" aria-label="湿润剩余 分">
+              <input data-page-node-id="x8ugFJps7t1f6Ku6gbQwAZ" id="wM" type="text" value="00" inputmode="numeric" autocomplete="off" spellcheck="false" aria-label="湿润剩余 分">
               <span data-page-node-id="9jUd4d8bHcku6iYsK1WK4G" class="u">分</span>
             </div>
               <div data-page-node-id="nK3vQ8tLwX2zR7bM5cJ1" class="stepper" role="group" aria-label="以 1 分钟同时调整当前剩余与水分维持"><button type="button" data-for="both" data-step="1" aria-label="当前剩余与水分维持同时增加 1 分钟" title="两行同时 +1 分钟"><i class="tri up"></i></button><button type="button" data-for="both" data-step="-1" aria-label="当前剩余与水分维持同时减少 1 分钟" title="两行同时 −1 分钟"><i class="tri dn"></i></button></div>
@@ -756,12 +756,31 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
     });
   });
 
+  /* 四位数字框：只收数字、最多两位——再键入就把最前面的挤掉 */
   ['rH','rM','wH','wM'].forEach(id=>{
-    el(id).addEventListener('input', ()=>{ readFields(); S.anchor=Date.now(); clearUndo(); buildPlan(); render(); });
+    el(id).addEventListener('input', e=>{
+      const t = e.target;
+      let v = t.value.replace(/\D+/g, '');
+      if(v.length > 2) v = v.slice(-2);
+      if(t.value !== v) t.value = v;
+      readFields(); S.anchor=Date.now(); clearUndo(); buildPlan(); render();
+    });
     el(id).addEventListener('blur', ()=>{ writeFields(); });
   });
 
-  /* Enter 串联：时 → 分 → 时 → 分 → 回到起点 */
+  /* 上下键 ±1（换成文本后原生步进没了，这里补上） */
+  ['rH','rM','wH','wM'].forEach(id=>{
+    el(id).addEventListener('keydown', e=>{
+      if(e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      const t = e.target, d = e.key === 'ArrowUp' ? 1 : -1;
+      t.value = String(Math.min(99, Math.max(0, num(t.value) + d)));
+      t.select();
+      readFields(); S.anchor = Date.now(); clearUndo(); buildPlan(); render();
+    });
+  });
+
+  /* Enter 串联：时 → 分 → 时 → 分 → 回到起点；焦点落地即全选，键入直接替换 */
   const ORDER = ['rH','rM','wH','wM'];
   ORDER.forEach((id,i)=>{
     el(id).addEventListener('keydown', e=>{
