@@ -1,0 +1,12 @@
+# 本地工具与缓存
+.workbuddy/
+.tmp/
+
+# Android 工程与下载的 JDK（约 149MB，不进仓库）
+android/
+
+# 本地备份
+*.backup.html
+
+# 规则页，暂不发布
+watering-rules.html
