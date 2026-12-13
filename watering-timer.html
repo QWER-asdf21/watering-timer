@@ -188,7 +188,8 @@ h1 span{display:block}
 .fld .u{font-size:10.5px; letter-spacing:.2em; text-transform:uppercase; color:var(--t40)}
 /* 步进三角：两个裸露三角，无框无底（上排 15 分钟，下排 1 分钟两行同调） */
 .stepper{display:flex; flex-direction:column; justify-content:center; gap:5px; align-self:center; margin-left:-14px; margin-top:-4px; padding:0 2px}
-.stepper button{appearance:none; background:none; border:0; padding:3px 4px; cursor:pointer; line-height:0; transition:opacity .2s}
+.stepper button{appearance:none; background:none; border:0; padding:3px 4px; cursor:pointer; line-height:0; transition:opacity .2s;
+  -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; touch-action:none; -webkit-tap-highlight-color:transparent}
 .tri{display:block; width:0; height:0; border-left:5px solid transparent; border-right:5px solid transparent}
 .tri.up{border-bottom:6px solid var(--t40)}
 .tri.dn{border-top:6px solid var(--t25)}
@@ -196,6 +197,9 @@ h1 span{display:block}
 .stepper button:hover .tri.dn{border-top-color:var(--t60)}
 .stepper button:active .tri.up{border-bottom-color:var(--mauve)}
 .stepper button:active .tri.dn{border-top-color:var(--mauve)}
+/* 长按连续加减期间箭头保持玫色，即使指针已滑出按钮也说明还在跑 */
+.stepper button.holding .tri.up{border-bottom-color:var(--mauve)}
+.stepper button.holding .tri.dn{border-top-color:var(--mauve)}
 .stepper button:focus-visible{outline:1px solid var(--ink); outline-offset:2px}
 
 
@@ -961,16 +965,64 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
   /* 手动改输入即视为放弃撤回历史 */
   function clearUndo(){ if(undoStack.length){ undoStack.length = 0; syncUndo(); } }
 
-  /* 步进：上排三角管当前剩余 ±15 分钟；下排三角两行同时 ±1 分钟 */
+  /* 步进：上排三角管当前剩余 ±15 分钟；下排三角两行同时 ±1 分钟。
+     单击＝走一步；按住不放 380ms 后开始连续加减，按住越久越快（撞到 0 或上限自动停）。
+     连续期间不再回读输入框——S 已是权威值，只写回并重算，省掉每次解析 DOM。 */
+  let hold = null;
+
+  function stepOnce(b, resync){
+    if(resync) readFields();
+    const d = parseFloat(b.dataset.step) / 60;
+    const r0 = S.R, w0 = S.w;
+    S.R = Math.min(S.T, Math.max(0, S.R + d));
+    if(b.dataset.for === 'both') S.w = Math.min(S.T/3, Math.max(0, S.w + d));
+    const moved = Math.abs(S.R - r0) > 1e-9 || Math.abs(S.w - w0) > 1e-9;
+    writeFields(); S.anchor = Date.now(); clearUndo(); buildPlan(); render();
+    return moved;                                  /* 没挪动 = 已经贴边，别再空转 */
+  }
+
+  function stopHold(){
+    if(!hold) return;
+    clearTimeout(hold.timer);
+    hold.btn.classList.remove('holding');
+    hold = null;
+  }
+
+  function startHold(b){
+    stopHold();
+    const big = Math.abs(parseFloat(b.dataset.step)) >= 15;   /* ±15m / ±1m 两档节奏 */
+    /* 起步稳一点，按住超过 1.5s 再提一档；15 分钟档一步跳 15 分钟，所以比 1 分钟档慢 */
+    const slow = big ? 150 : 80, fast = big ? 90 : 45;
+    hold = {btn:b, timer:0, t0:Date.now(), slow, fast};
+    b.classList.add('holding');
+    const tick = ()=>{
+      if(!hold || hold.btn !== b) return;
+      if(!stepOnce(b, false)){ stopHold(); return; }
+      hold.timer = setTimeout(tick, Date.now() - hold.t0 > 1500 ? hold.fast : hold.slow);
+    };
+    hold.timer = setTimeout(tick, 380);
+  }
+
   document.querySelectorAll('.stepper button').forEach(b=>{
-    b.addEventListener('click', ()=>{
-      readFields();
-      const d = parseFloat(b.dataset.step) / 60;
-      S.R = Math.min(S.T, Math.max(0, S.R + d));
-      if(b.dataset.for === 'both') S.w = Math.min(S.T/3, Math.max(0, S.w + d));
-      writeFields(); S.anchor = Date.now(); clearUndo(); buildPlan(); render();
+    let lastPointer = 0;
+    b.addEventListener('pointerdown', e=>{
+      if(e.pointerType === 'mouse' && e.button !== 0) return;  /* 只认左键 */
+      lastPointer = Date.now();
+      if(e.pointerType === 'mouse') e.preventDefault();        /* 别让长按选中文字 */
+      try{ b.setPointerCapture(e.pointerId); }catch(_){}       /* 手滑出界也不断 */
+      stepOnce(b, true);
+      startHold(b);
     });
+    /* 键盘 Enter/Space 走 click，没有 pointerdown；指针触发的那记 click 已算过，跳过 */
+    b.addEventListener('click', ()=>{ if(Date.now() - lastPointer > 900) stepOnce(b, true); });
+    ['pointerup','pointercancel','lostpointercapture'].forEach(t=> b.addEventListener(t, stopHold));
   });
+
+  /* 兜底：窗口失焦、切页、右键菜单弹出时一定停手 */
+  window.addEventListener('blur', stopHold);
+  window.addEventListener('pagehide', stopHold);
+  document.addEventListener('visibilitychange', ()=>{ if(document.hidden) stopHold(); });
+  document.addEventListener('contextmenu', stopHold, true);
 
   document.querySelectorAll('[data-fill]').forEach(b=>{
     b.addEventListener('click', ()=>{
