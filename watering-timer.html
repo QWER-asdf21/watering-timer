@@ -588,14 +588,15 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
        不浇这条路的最优解是「一路不浇、只在最后一刻把攒下的那一趟交掉」，
        能不能排得下这一趟，取决于剩余够不够「撑满一次 + 阈值余量」W + T/12（32h 制 13h20m）：
          R >  W + T/12：排得下 —— 末次固定省 T/12（2h40m），时刻 = 不浇终点提前 T/12；
-         R ≤ W + T/12：排不下多余的一趟 —— 那一趟压在 0 上，时刻 = 左栏完成那一刻，
-                        减时只算这次交水真正补上的差额：从此刻走到那刻的 R2/1.25 已经白耗掉，
-                        所以是 (e − 走过的时间)/4。
-       例 48m / 水 8h40m：e = 2h，走过 14.4m → (120 − 14.4)/4 = 26.4m。
+         R ≤ W + T/12：排不下多余的一趟 —— 那一趟压在 0 上，时刻 = 左栏完成那一刻。
+                        到那刻水已经耗掉 R2/1.25，缺口从 e 涨到 e + 走过的时间，
+                        所以减时 = (W − (w − 走过的时间))/4 = (e + 走过)/4，
+                        封顶在剩余（剩余比这还少时只能减到 0）。
+       例 48m / 水 8h40m：走过 14.4m → (120 + 14.4)/4 = 33.6m，48 − 33.6 = 14.4 闭合。
        上排四个节点不涉及末次，仍按「一路不浇、全程 1:1」给。 */
     const enoughForLast = R > W + T/12 + 1e-9;
     const lwElapsed = (finish - anchor)/H;
-    const lwSave = enoughForLast ? T/12 : Math.max(0, (e - lwElapsed)/4);
+    const lwSave = enoughForLast ? T/12 : Math.min((e + lwElapsed)/4, R);
     const lwTime = enoughForLast ? natEnd - (T/12)*H : finish;
 
     S.plan = {T,W,R,w,e,allowed,anchor,cut,R2,nodes,finish,lwSave,lwTime,
