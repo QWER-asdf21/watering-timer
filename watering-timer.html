@@ -543,17 +543,12 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
     const cut = Math.min(e / 4, R);
     const R2 = Math.max(0, R - cut);
 
-    /* 浇水线（左栏）：按「从现在到该节点还有多远」分段折算，不再全程一刀切 ×0.8。
-       TH = T/30（T=32h 时 = 64 分钟），满一次阈值能减 TH/4 = 16 分钟。
-         d <  TH          攒不够一次阈值，只能 1:1，耗时 = d
-         TH ≤ d ≤ TH×1.25 刚够一次：减掉 16 分钟后仍是 64，耗时恒为 TH
-         d >  TH×1.25     多出的部分才开始加速，耗时 = TH + (d − TH×1.25)/1.25 = d/1.25
-       后两式合起来就是 max(TH, d/1.25)，在 d = TH×1.25 处与 0.8d 严丝合缝。 */
-    const TH = T/30;
-    function cost(d){
-      if(d < TH - 1e-9) return d;
-      return Math.max(TH, d/1.25);
-    }
+    /* 浇水线（左栏）：只按「最后还剩多少」算，不按「已经走过多少」算。
+       先把这一次浇水该减的 e/4 从剩余里扣掉，剩下的 R2 才是真正要走的路，
+       再整体按 1.25 压缩（18m → 14.4m，22h20m → 17h52m，29h20m → 23h28m）。
+       T/30 这个阈值只用来判断「此刻能不能浇」，不参与这段折算：
+       那 30 分钟对应的时间可以先不交，攒到最后一次浇水一起交，效果一样。 */
+    function cost(d){ return d > 1e-9 ? d/1.25 : 0; }
     function planAt(rem){
       return anchor + cost(Math.max(0, R2 - rem))*H;
     }
@@ -590,15 +585,16 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
     }
 
     /* 0T 右侧第三行：末次那一趟水「省下多少」+「在第几刻浇」。
-       不浇这条路的最优解是「一路不浇、只在最后一刻浇攒下来的那一趟」，
+       不浇这条路的最优解是「一路不浇、只在最后一刻把攒下的那一趟交掉」，
        能不能排得下这一趟，取决于剩余够不够「撑满一次 + 阈值余量」W + T/12（32h 制 13h20m）：
          R >  W + T/12：排得下 —— 末次固定省 T/12（2h40m），时刻 = 不浇终点提前 T/12；
-         R ≤ W + T/12：排不下 —— 只剩一趟可浇，那一趟就是「现在」这次，
-                        减时与左栏同源（e/4，超过剩余时按 cut），时刻就是现在。
+         R ≤ W + T/12：排不下多余的一趟 —— 只浇得起「现在手里这一趟」，
+                        于是省的就是左栏那个 e/4，时刻 = 左栏完成的那一刻
+                        （那一下浇水就压在 0 上，浇完即结束）。
        上排四个节点不涉及末次，仍按「一路不浇、全程 1:1」给。 */
     const enoughForLast = R > W + T/12 + 1e-9;
     const lwSave = enoughForLast ? T/12 : cut;
-    const lwTime = enoughForLast ? natEnd - (T/12)*H : anchor;
+    const lwTime = enoughForLast ? natEnd - (T/12)*H : finish;
 
     S.plan = {T,W,R,w,e,allowed,anchor,cut,R2,nodes,finish,lwSave,lwTime,
               natEnd,noWaterEnd,chain,need:cut,shown:e/4};
@@ -673,7 +669,7 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
         + '<div class="n-side">'
         +   (n.noWater !== null
               ? '<span>若不浇</span><span class="sv num">'+bjDay(n.noWater)+' '+bjHM(n.noWater)+'</span>'
-                + (n.frac === 0
+                + (n.frac === 0 && p.lwSave > 1e-6
                     ? '<span class="lw num">−'+hm(p.lwSave*60)+'<i class="lwg"></i>'+bjDay(p.lwTime)+' '+bjHM(p.lwTime)+'</span>'
                     : '')
               : '<span>若不浇</span><span class="sv num">已达成</span>')
