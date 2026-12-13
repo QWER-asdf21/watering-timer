@@ -87,8 +87,19 @@ b{font-weight:500}
 /* 有色块时，选中态不再自己上底色，交给色块；字色等色块压上来那一刻才转白 */
 .tabs.has-pill .tab[aria-current="true"]{background:transparent; border-color:transparent; color:var(--t40)}
 .tabs.has-pill .tab[aria-current="true"] i{opacity:.75}
-.tabs.has-pill .tab[aria-current="true"].on{color:var(--paper); transition:color .075s ease}
-.tabs.has-pill .tab[aria-current="true"].on i{opacity:.7; transition:opacity .12s ease}
+/* 一个标签里只有一层字，就只能有一种颜色：要么灰、要么白。
+   色块扫到一半时，不管选哪个，总有半个字压在错的底色上——灰字掉进黑块里就是
+   「被遮罩吃掉」，白字浮在纸色上就是「凭空消失」。
+   所以叠一层白字，用 clip-path 只露出「色块当前盖住的那一段」。
+   色块扫到哪儿白到哪儿，边界永远是实的，不存在中间态。 */
+.tab .lb{position:relative; display:inline-flex; align-items:center; gap:inherit}
+/* 白字层贴着 .lb 自己定位（inset:0），不再按 tab 的 padding 算像素。
+   padding / gap / 字号在 600px、400px 两个断点都会变，写死的 20px 一窄屏就整体右移，
+   最右那一笔还会被裁掉。gap 用 inherit，断点换成 6px / 5px 时两层一起收。 */
+.tab .lb-w{position:absolute; inset:0; display:flex; align-items:center; gap:inherit;
+  color:var(--paper); pointer-events:none;
+  clip-path:inset(0 var(--cr,100%) 0 var(--cl,0%))}
+.tab .lb-w i{opacity:.7}
 .tab:focus-visible{outline:1px solid var(--ink); outline-offset:2px}
 
 /* 按下：整体弹性压缩 0.96 + 深度内阴影（光被压进凹槽里），位移只有 70ms，快得像被按住 */
@@ -128,7 +139,7 @@ b{font-weight:500}
 .tabs.dark .tab:hover{color:var(--paper); border-color:rgba(249,248,246,.36)}
 .tabs.dark .tab[aria-current="true"]{background:var(--paper); border-color:var(--paper); color:var(--ink)}
 .tabs.dark.has-pill .tab[aria-current="true"]{background:transparent; border-color:transparent; color:var(--p45)}
-.tabs.dark.has-pill .tab[aria-current="true"].on{color:var(--ink)}
+.tabs.dark .tab .lb-w{color:var(--ink)}
 .tabs.dark .tab:focus-visible{outline-color:var(--paper)}
 #secInput,#secNodes,#secBand{scroll-margin-top:58px}
 
@@ -386,9 +397,9 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
 <nav class="tabs" id="tabs" aria-label="页面分节">
   <div class="tabs-in">
     <span class="tab-pill" id="tabPill" aria-hidden="true"></span>
-    <button type="button" class="tab" data-target="secInput" aria-current="true"><i>01</i><span>输入</span></button>
-    <button type="button" class="tab" data-target="secNodes"><i>02</i><span>浇水时刻</span></button>
-    <button type="button" class="tab" data-target="secBand"><i>03</i><span>倒计时</span></button>
+    <button type="button" class="tab" data-target="secInput" aria-current="true"><span class="lb"><i>01</i><span>输入</span><span class="lb-w" aria-hidden="true"><i>01</i><span>输入</span></span></span></button>
+    <button type="button" class="tab" data-target="secNodes"><span class="lb"><i>02</i><span>浇水时刻</span><span class="lb-w" aria-hidden="true"><i>02</i><span>浇水时刻</span></span></span></button>
+    <button type="button" class="tab" data-target="secBand"><span class="lb"><i>03</i><span>倒计时</span><span class="lb-w" aria-hidden="true"><i>03</i><span>倒计时</span></span></span></button>
   </div>
 </nav>
 
@@ -962,14 +973,15 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
   var secs = btns.map(function(b){ return document.getElementById(b.getAttribute('data-target')); });
   var cur = 0;
   var pill = document.getElementById('tabPill');
-  var anims = [], litT = 0, busyT = 0, busy = false, booted = false;
+  var anims = [], pillT = 0, pillF = 0, busyT = 0, busy = false, booted = false;
   var lockTo = -1, lockT = 0;
   var reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
+  /* 色块底色只有一种：深色带里用纸色，浅色带里用墨色。没有中间灰 */
   function palette(){
     return bar.classList.contains('dark')
-      ? {ghost:'rgba(249,248,246,.18)', solid:'#f9f8f6'}
-      : {ghost:'rgba(28,28,28,.13)',   solid:'#1c1c1c'};
+      ? {solid:'#f9f8f6'}
+      : {solid:'#1c1c1c'};
   }
   /* 把色块直接摆到某个标签上（不动画）：初始化、缩放、深浅换肤都走这里 */
   function seat(b){
@@ -978,6 +990,7 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
     pill.style.left   = b.offsetLeft + 'px';
     pill.style.width  = b.offsetWidth + 'px';
     pill.style.backgroundColor = palette().solid;
+    paint();
   }
 
   function mark(i){
@@ -988,9 +1001,9 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
       if(k === i) b.setAttribute('aria-current','true');
       else b.removeAttribute('aria-current');
     });
-    btns.forEach(function(b){ b.classList.remove('on'); });
+    /* 字色不用管：白字层的裁剪跟着色块走，色块压在谁身上，谁就自己变白 */
 
-    if(!booted || !pill){ booted = true; seat(btns[i]); btns[i].classList.add('on'); return; }
+    if(!booted || !pill){ booted = true; seat(btns[i]); return; }
 
     var a = btns[prev], b = btns[i];
     var cs = getComputedStyle(pill);
@@ -1012,33 +1025,26 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
     /* 拉伸方向跟着运动方向：往右走就从左缘拉长，往左走就从右缘拉长 */
     pill.style.transformOrigin = (l1 > l0) ? '0% 50%' : '100% 50%';
 
-    if(reduce){ btns[i].classList.add('on'); return; }
+    if(reduce){ paint(); return; }
 
     function lerp(x,y,k){ return x + (y-x)*k; }
 
-    /* ① 位移 + 宽度：起步慢、中段冲、越过终点 4.5% 再收回来 */
+    /* ① 位移 + 宽度：起步慢、中段冲、极轻地越过终点一点再收回来 */
     anims.push(pill.animate([
       {left:l0+'px', width:w0+'px', offset:0, easing:'cubic-bezier(.42,0,.62,1)'},
       {left:lerp(l0,l1,.60)+'px', width:lerp(w0,w1,.60)+'px', offset:.44, easing:'cubic-bezier(.28,0,.46,1)'},
-      {left:lerp(l0,l1,1.045)+'px', width:w1+'px', offset:.77, easing:'cubic-bezier(.4,0,.4,1)'},
+      {left:lerp(l0,l1,1.022)+'px', width:w1+'px', offset:.77, easing:'cubic-bezier(.4,0,.4,1)'},
       {left:l1+'px', width:w1+'px', offset:1}
     ], {duration:300, easing:'linear', fill:'none'}));
 
-    /* ② 底色：先把墨从原格「抽走」，飞过半程是灰的，落位时再「灌回」原色 */
-    anims.push(pill.animate([
-      {backgroundColor:pal.solid, offset:0, easing:'cubic-bezier(.4,0,.7,1)'},
-      {backgroundColor:pal.ghost, offset:.18, easing:'linear'},
-      {backgroundColor:pal.ghost, offset:.52, easing:'cubic-bezier(.4,0,.5,1)'},
-      {backgroundColor:pal.solid, offset:.9}
-    ], {duration:300, easing:'linear', fill:'none'}));
-
-    /* ③ 果冻：飞行中段横向撑成胶囊，落位那一下先压扁再回弹成原形 */
+    /* ② 果冻：飞行中横向轻轻撑开，落位那一下微压再回弹。
+       幅度收在 ±4% 以内——只留一点「软」，不做弹跳；底色全程是实色，不再抽灰再灌墨 */
     anims.push(pill.animate([
       {transform:'translateY(-50%) scaleX(1)', offset:0},
-      {transform:'translateY(-50%) scaleX(1.05)', offset:.2},
-      {transform:'translateY(-50%) scaleX(1.2)', offset:.48},
-      {transform:'translateY(-50%) scaleX(.955)', offset:.72},
-      {transform:'translateY(-50%) scaleX(1.025)', offset:.88},
+      {transform:'translateY(-50%) scaleX(1.018)', offset:.22},
+      {transform:'translateY(-50%) scaleX(1.042)', offset:.5},
+      {transform:'translateY(-50%) scaleX(.985)', offset:.74},
+      {transform:'translateY(-50%) scaleX(1.008)', offset:.9},
       {transform:'translateY(-50%) scaleX(1)', offset:1}
     ], {duration:300, easing:'cubic-bezier(.4,0,.4,1)', fill:'none'}));
 
@@ -1046,9 +1052,43 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
     clearTimeout(busyT);
     busyT = setTimeout(function(){ busy = false; }, 330);
 
-    /* 字色压到「墨快灌满」那一刻才翻白，避免灰底白字那一下 */
-    clearTimeout(litT);
-    litT = setTimeout(function(){ if(cur === i) btns[i].classList.add('on'); }, 232);
+    /* 让白字层的裁剪跟着色块跑完这一段 */
+    trackColor(360);
+  }
+
+  /* 把每个标签的白字裁到「色块此刻盖住的那一段」。
+     只读一次色块矩形，再逐个标签换算成左右两侧要裁掉多少像素。
+     不做 0/1 的翻色判断，所以不存在「翻早了白字消失、翻晚了灰字被吞」——
+     色块的边扫过字，字的颜色就在那条边上跟着变。 */
+  function paint(){
+    if(!pill) return;
+    var p = pill.getBoundingClientRect();
+    btns.forEach(function(b){
+      var w = b.querySelector('.lb-w');
+      if(!w) return;
+      var r = w.getBoundingClientRect();
+      var cl = p.left - r.left, cr = r.right - p.right;
+      if(!(cl > 0)) cl = 0; if(cl > r.width) cl = r.width;
+      if(!(cr > 0)) cr = 0; if(cr > r.width) cr = r.width;
+      w.style.setProperty('--cl', cl.toFixed(1) + 'px');
+      w.style.setProperty('--cr', cr.toFixed(1) + 'px');
+    });
+  }
+
+  function trackColor(ms){
+    cancelAnimationFrame(pillT);
+    clearTimeout(pillF);
+    (function step(){
+      paint();
+      pillT = requestAnimationFrame(step);
+    })();
+    /* 到点必须收手：rAF 在后台/省电模式会停，不能一直挂着，
+       但停之前要再画一帧，把边界钉在色块最终的位置上。 */
+    pillF = setTimeout(function(){
+      cancelAnimationFrame(pillT);
+      pillT = 0;
+      paint();
+    }, ms);
   }
 
   function go(i){
@@ -1159,7 +1199,6 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
 
   bar.classList.add('has-pill');
   seat(btns[0]);
-  btns[0].classList.add('on');
   if(pill){
     pill.addEventListener('animationend', function(e){
       if(e.animationName === 'pillSpring') pill.classList.remove('pop');
