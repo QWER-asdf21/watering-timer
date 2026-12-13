@@ -539,10 +539,6 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
     const e = Math.max(0, W - w);
     const allowed = e + 1e-9 >= T/30;
 
-    /* 速率随「能不能浇」走，不随「湿不湿」走：
-       未达阈值（还按不下浇水）时剩余 1:1 走；一旦可浇，剩余（连阈值之内那段）整体 ×0.8 折算 */
-    const rate = allowed ? 1.25 : 1.0;
-
     /* 浇一次线：立刻浇，减时 = (W − w)/4，但不超过当前剩余；浇完水满，可浇的钟重新归零 */
     const cut = Math.min(e / 4, R);
     const R2 = Math.max(0, R - cut);
@@ -563,28 +559,14 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
     }
     const finish = planAt(0);
 
-    /* 不浇线：先湿润到水干，再干着走；终点再扣掉「0 前最后一次浇水」的 T/12 */
-    const wetEnough = w + 1e-9 >= R/rate;
-    const dryAt = anchor + w*H;
-    function natAt(rem){
-      if(wetEnough) return anchor + (R - rem)/rate*H;
-      const rdry = R - rate*w;
-      return rem >= rdry
-        ? anchor + (R - rem)/rate*H
-        : anchor + (w + (rdry - rem))*H;
-    }
+    /* 不浇线：从不浇水 → 没有任何加速来源，全程 1:1（水干前、干后都是 1:1）。
+       旧实现误用 rate（allowed ? 1.25 : 1.0），导致「当前正好能浇」时连不浇也被
+       ×0.8 提前，与左栏（浇完水满、必须重新积累）用了两套速率口径，
+       减时 / 完成时刻 / 末次浇三个数互相算不回去。 */
+    function natAt(rem){ return anchor + (R - rem)*H; }
     const natEnd = natAt(0);
-    /* 0T 右侧主显示：一直不浇水、干到成熟的时间，与上面四个节点同一条规则，不再扣 T/12 */
+    /* 0T 右侧主显示：一直不浇水、干到成熟的时间 */
     const noWaterEnd = natEnd;
-    /* 0T 那个减量（负数小字），单位是「小时」：
-         剩余 > W + T/12（32h 制即 13h20m）—— 水够撑满一次，固定减 T/12 = 2h40m；
-         剩余不足 13h20m —— 撑不满一次，按这次不浇总耗时的 1/5 折算
-         （×0.8 的加速正好把 1/5 的时间丢掉了，所以省下的就是 D/5）。 */
-    const lwSave = R > W + T/12 + 1e-9 ? T/12 : (natEnd - anchor)/H/5;
-    /* 与上面那个减量并列的具体时刻：
-         剩余 > 13h20m —— 不浇时间提前 T/12；
-         剩余 ≤ 13h20m —— 撑不满一次，就等于浇水线的完成时刻。 */
-    const lwTime = R > W + T/12 + 1e-9 ? natEnd - (T/12)*H : finish;
 
     const nodes = NODE_DEFS.map(d=>{
       const rem = d.frac * T;
@@ -607,8 +589,15 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
       if(w <= 1e-6 && chain[0].k !== 0) chain.unshift({t:anchor, k:0});
     }
 
-    S.plan = {T,W,R,w,e,allowed,anchor,rate,cut,R2,nodes,finish,dryAt,lwSave,lwTime,
-              wetEnough,natEnd,noWaterEnd,chain,need:cut,shown:e/4};
+    /* 0T 右侧第三行：这套浇水策略「总共省下多少」+「末次浇水在什么时候」。
+       两者与主时间、右栏互相可验算：主 = 不浇 − 省 = 末次 + W。
+       旧实现用 D/5 与 finish 两个不同分支拼在一格里（R ≤ 13h20m 时算不回去）。 */
+    const lwSave = (natEnd - finish)/H;
+    const lastK = chain.length ? chain[chain.length-1].k : 0;
+    const lwTime = lastK >= 1 ? finish - W*H : anchor;
+
+    S.plan = {T,W,R,w,e,allowed,anchor,cut,R2,nodes,finish,lwSave,lwTime,
+              natEnd,noWaterEnd,chain,need:cut,shown:e/4};
   }
 
   function render(){
