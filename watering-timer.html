@@ -877,7 +877,7 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
             const rest = (p.finish - last.t)/H*60;
             const n = p.chain.length;
             if(rest <= 1) return '共浇 '+n+' 次，末次浇完正好到 0。';
-            return '共浇 '+n+' 次，最后一趟减 '+hm(last.cut*60)+'，之后一路 1.25x 到 0。';
+            return '';
           })();
 
     el('waterCount').textContent = p.blocked
