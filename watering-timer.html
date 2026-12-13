@@ -589,12 +589,16 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
       if(w <= 1e-6 && chain[0].k !== 0) chain.unshift({t:anchor, k:0});
     }
 
-    /* 0T 右侧第三行：这套浇水策略「总共省下多少」+「末次浇水在什么时候」。
-       两者与主时间、右栏互相可验算：主 = 不浇 − 省 = 末次 + W。
-       旧实现用 D/5 与 finish 两个不同分支拼在一格里（R ≤ 13h20m 时算不回去）。 */
-    const lwSave = (natEnd - finish)/H;
-    const lastK = chain.length ? chain[chain.length-1].k : 0;
-    const lwTime = lastK >= 1 ? finish - W*H : anchor;
+    /* 0T 右侧第三行：末次那一趟水「省下多少」+「在第几刻浇」。
+       不浇这条路的最优解是「一路不浇、只在最后一刻浇攒下来的那一趟」，
+       能不能排得下这一趟，取决于剩余够不够「撑满一次 + 阈值余量」W + T/12（32h 制 13h20m）：
+         R >  W + T/12：排得下 —— 末次固定省 T/12（2h40m），时刻 = 不浇终点提前 T/12；
+         R ≤ W + T/12：排不下 —— 只剩一趟可浇，那一趟就是「现在」这次，
+                        减时与左栏同源（e/4，超过剩余时按 cut），时刻就是现在。
+       上排四个节点不涉及末次，仍按「一路不浇、全程 1:1」给。 */
+    const enoughForLast = R > W + T/12 + 1e-9;
+    const lwSave = enoughForLast ? T/12 : cut;
+    const lwTime = enoughForLast ? natEnd - (T/12)*H : anchor;
 
     S.plan = {T,W,R,w,e,allowed,anchor,cut,R2,nodes,finish,lwSave,lwTime,
               natEnd,noWaterEnd,chain,need:cut,shown:e/4};
@@ -667,14 +671,12 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
         +   '<div class="n-time">'+when+'</div>'
         + '</div>'
         + '<div class="n-side">'
-        +   (n.hit
-              ? '<span>若不浇</span><span class="sv num">已到达</span>'
-              : (n.noWater !== null
-                  ? '<span>若不浇</span><span class="sv num">'+bjDay(n.noWater)+' '+bjHM(n.noWater)+'</span>'
-                    + (n.frac === 0
-                        ? '<span class="lw num">−'+hm(p.lwSave*60)+'<i class="lwg"></i>'+bjDay(p.lwTime)+' '+bjHM(p.lwTime)+'</span>'
-                        : '')
-                  : ''))
+        +   (n.noWater !== null
+              ? '<span>若不浇</span><span class="sv num">'+bjDay(n.noWater)+' '+bjHM(n.noWater)+'</span>'
+                + (n.frac === 0
+                    ? '<span class="lw num">−'+hm(p.lwSave*60)+'<i class="lwg"></i>'+bjDay(p.lwTime)+' '+bjHM(p.lwTime)+'</span>'
+                    : '')
+              : '<span>若不浇</span><span class="sv num">已达成</span>')
         + '</div>'
         + '</div>';
     }).join('');
