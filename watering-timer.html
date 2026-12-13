@@ -43,19 +43,54 @@ b{font-weight:500}
 .tabs-in{max-width:1200px; margin:0 auto; padding:0 48px; height:58px;
   display:flex; align-items:center; justify-content:center; gap:10px}
 .tab{appearance:none; -webkit-appearance:none; margin:0; cursor:pointer;
-  display:inline-flex; align-items:center; gap:8px; white-space:nowrap;
-  padding:8px 18px 9px; border-radius:999px;
+  display:inline-flex; align-items:center; gap:9px; white-space:nowrap;
+  padding:9px 20px 10px; border-radius:999px;
   border:1px solid var(--rule); background:transparent;
-  font-family:inherit; font-size:12.5px; font-weight:600; letter-spacing:.06em;
+  font-family:inherit; font-size:15px; font-weight:600; letter-spacing:.05em;
   color:var(--t40);
-  transition:background-color .3s ease, color .3s ease, border-color .3s ease}
-.tab i{font-style:normal; font-family:var(--serif); font-size:10.5px; font-weight:400;
+  transform-origin:50% 50%; will-change:transform;
+  transition:background-color .3s ease, color .3s ease, border-color .3s ease,
+             transform .18s cubic-bezier(.34,1.4,.64,1), box-shadow .18s ease}
+.tab i{font-style:normal; font-family:var(--serif); font-size:12px; font-weight:400;
   letter-spacing:.04em; opacity:.75; transition:opacity .3s ease}
 .tab:hover{color:var(--ink); border-color:var(--t25)}
 .tab:hover i{opacity:1}
 .tab[aria-current="true"]{background:var(--ink); border-color:var(--ink); color:var(--paper)}
 .tab[aria-current="true"] i{opacity:.7}
 .tab:focus-visible{outline:1px solid var(--ink); outline-offset:2px}
+
+/* 按下：整体弹性压缩 0.96 + 深度内阴影（光被压进凹槽里），位移只有 70ms，快得像被按住 */
+.tab.press{transform:scale(.96);
+  box-shadow:inset 0 3px 6px rgba(28,28,28,.30),
+             inset 0 11px 18px -8px rgba(28,28,28,.46),
+             inset 0 -1px 0 rgba(249,248,246,.6);
+  transition-duration:.07s, .07s, .07s, .07s, .07s;
+  transition-timing-function:cubic-bezier(.4,0,.2,1)}
+.tab.press[aria-current="true"]{
+  box-shadow:inset 0 2px 7px rgba(0,0,0,.6),
+             inset 0 10px 18px -9px rgba(0,0,0,.7),
+             inset 0 -1px 0 rgba(255,255,255,.09)}
+.tabs.dark .tab.press:not([aria-current="true"]){
+  box-shadow:inset 0 2px 6px rgba(0,0,0,.5),
+             inset 0 9px 15px -9px rgba(0,0,0,.6),
+             inset 0 -1px 0 rgba(249,248,246,.08)}
+.tabs.dark .tab.press[aria-current="true"]{
+  box-shadow:inset 0 2px 6px rgba(28,28,28,.3),
+             inset 0 9px 15px -9px rgba(28,28,28,.4),
+             inset 0 -1px 0 rgba(255,255,255,.7)}
+/* 松开：从 0.96 冲出到 1.028，再收一拍，最后停住 */
+.tab.pop{animation:tabSpring .46s cubic-bezier(.22,1,.36,1) both}
+@keyframes tabSpring{
+  0%{transform:scale(.96)}
+  38%{transform:scale(1.028)}
+  64%{transform:scale(.994)}
+  84%{transform:scale(1.006)}
+  100%{transform:scale(1)}
+}
+@media (prefers-reduced-motion: reduce){
+  .tab.pop{animation:none}
+  .tab.press{transform:none}
+}
 .tabs.dark{background:var(--ink); border-color:rgba(249,248,246,.14)}
 .tabs.dark .tab{border-color:rgba(249,248,246,.18); color:var(--p45)}
 .tabs.dark .tab:hover{color:var(--paper); border-color:rgba(249,248,246,.36)}
@@ -244,8 +279,8 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
 }
 @media (max-width:600px){
   .tabs-in{height:52px; gap:7px}
-  .tab{padding:7px 13px 8px; gap:6px; font-size:11.5px; letter-spacing:.03em}
-  .tab i{font-size:9.5px}
+  .tab{padding:8px 14px 9px; gap:6px; font-size:13.5px; letter-spacing:.02em}
+  .tab i{font-size:11px}
   #secInput,#secNodes,#secBand{scroll-margin-top:52px}
 
   h1{font-size:34px; line-height:1.12}
@@ -280,8 +315,8 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
 }
 @media (max-width:400px){
   .tabs-in{gap:5px; height:48px; padding:0 16px}
-  .tab{padding:6px 10px 7px; gap:5px; font-size:10.5px; letter-spacing:0}
-  .tab i{font-size:9px}
+  .tab{padding:8px 12px 9px; gap:5px; font-size:13px; letter-spacing:0}
+  .tab i{font-size:10.5px}
 
   .prow{grid-template-columns:auto minmax(0,1fr); gap:24px}
   .pl{font-size:9px; letter-spacing:.14em}
@@ -910,7 +945,40 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
     catch(e){ window.scrollTo(0, Math.max(0, top)); }
   }
 
-  btns.forEach(function(b,i){ b.addEventListener('click', function(){ go(i); }); });
+  btns.forEach(function(b,i){
+    b.addEventListener('click', function(){ go(i); });
+
+    /* 按压：加 .press 走弹性压缩 + 内阴影；松手换成 .pop 跑一次超调回弹 */
+    function down(){
+      b.classList.remove('pop');
+      b.classList.add('press');
+    }
+    function up(){
+      if(!b.classList.contains('press')) return;
+      b.classList.remove('press');
+      b.classList.remove('pop');
+      void b.offsetWidth;              /* 强制回流，连点也能重播 */
+      b.classList.add('pop');
+    }
+    b.addEventListener('pointerdown', function(e){
+      if(e.button !== undefined && e.button !== 0) return;
+      down();
+    });
+    b.addEventListener('pointerup', up);
+    b.addEventListener('pointercancel', up);
+    b.addEventListener('pointerleave', up);
+    b.addEventListener('animationend', function(e){
+      if(e.animationName === 'tabSpring') b.classList.remove('pop');
+    });
+    /* 键盘同样有手感：空格 / 回车按下压缩，抬起回弹 */
+    b.addEventListener('keydown', function(e){
+      if(e.key === ' ' || e.key === 'Enter') down();
+    });
+    b.addEventListener('keyup', function(e){
+      if(e.key === ' ' || e.key === 'Enter') up();
+    });
+    b.addEventListener('blur', up);
+  });
 
   function sync(){
     var h = bar.offsetHeight;
