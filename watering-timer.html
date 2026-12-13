@@ -41,15 +41,42 @@ b{font-weight:500}
   border-bottom:1px solid var(--rule);
   transition:background-color .38s ease, border-color .38s ease}
 .tabs-in{max-width:1200px; margin:0 auto; padding:0 48px; height:58px;
+  position:relative;
   display:flex; align-items:center; justify-content:center; gap:10px}
+/* 滑动色块：位置与宽度由 JS 补间，滚动切节时从一格滑到下一格 */
+.tab-pill{position:absolute; top:50%; left:0; width:0; height:0;
+  transform:translateY(-50%); border-radius:999px; background:var(--ink);
+  pointer-events:none; z-index:0; will-change:left,width,transform;
+  opacity:0;
+  transition:opacity .2s ease, transform .18s cubic-bezier(.34,1.4,.64,1), box-shadow .18s ease}
+/* 按下的手感和按钮同一套：色块跟着一起压缩、一起弹回，否则只有字缩、底不动 */
+.tab-pill.press{transform:translateY(-50%) scale(.96);
+  box-shadow:inset 0 2px 7px rgba(0,0,0,.55),
+             inset 0 10px 18px -9px rgba(0,0,0,.65),
+             inset 0 -1px 0 rgba(255,255,255,.10);
+  transition:transform .07s cubic-bezier(.4,0,.2,1), box-shadow .07s ease}
+.tabs.dark .tab-pill.press{box-shadow:inset 0 2px 6px rgba(28,28,28,.34),
+             inset 0 9px 15px -9px rgba(28,28,28,.45),
+             inset 0 -1px 0 rgba(255,255,255,.8)}
+.tab-pill.pop{animation:pillSpring .46s cubic-bezier(.22,1,.36,1) both}
+@keyframes pillSpring{
+  0%{transform:translateY(-50%) scale(.96)}
+  38%{transform:translateY(-50%) scale(1.028)}
+  64%{transform:translateY(-50%) scale(.994)}
+  84%{transform:translateY(-50%) scale(1.006)}
+  100%{transform:translateY(-50%) scale(1)}
+}
+.tabs.has-pill .tab-pill{opacity:1}
+.tabs.dark .tab-pill{background:var(--paper)}
 .tab{appearance:none; -webkit-appearance:none; margin:0; cursor:pointer;
+  position:relative; z-index:1;
   display:inline-flex; align-items:center; gap:9px; white-space:nowrap;
   padding:9px 20px 10px; border-radius:999px;
   border:1px solid var(--rule); background:transparent;
   font-family:inherit; font-size:15px; font-weight:600; letter-spacing:.05em;
   color:var(--t40);
   transform-origin:50% 50%; will-change:transform;
-  transition:background-color .3s ease, color .3s ease, border-color .3s ease,
+  transition:background-color .3s ease, color .12s ease, border-color .3s ease,
              transform .18s cubic-bezier(.34,1.4,.64,1), box-shadow .18s ease}
 .tab i{font-style:normal; font-family:var(--serif); font-size:12px; font-weight:400;
   letter-spacing:.04em; opacity:.75; transition:opacity .3s ease}
@@ -57,6 +84,11 @@ b{font-weight:500}
 .tab:hover i{opacity:1}
 .tab[aria-current="true"]{background:var(--ink); border-color:var(--ink); color:var(--paper)}
 .tab[aria-current="true"] i{opacity:.7}
+/* 有色块时，选中态不再自己上底色，交给色块；字色等色块压上来那一刻才转白 */
+.tabs.has-pill .tab[aria-current="true"]{background:transparent; border-color:transparent; color:var(--t40)}
+.tabs.has-pill .tab[aria-current="true"] i{opacity:.75}
+.tabs.has-pill .tab[aria-current="true"].on{color:var(--paper); transition:color .075s ease}
+.tabs.has-pill .tab[aria-current="true"].on i{opacity:.7; transition:opacity .12s ease}
 .tab:focus-visible{outline:1px solid var(--ink); outline-offset:2px}
 
 /* 按下：整体弹性压缩 0.96 + 深度内阴影（光被压进凹槽里），位移只有 70ms，快得像被按住 */
@@ -95,6 +127,8 @@ b{font-weight:500}
 .tabs.dark .tab{border-color:rgba(249,248,246,.18); color:var(--p45)}
 .tabs.dark .tab:hover{color:var(--paper); border-color:rgba(249,248,246,.36)}
 .tabs.dark .tab[aria-current="true"]{background:var(--paper); border-color:var(--paper); color:var(--ink)}
+.tabs.dark.has-pill .tab[aria-current="true"]{background:transparent; border-color:transparent; color:var(--p45)}
+.tabs.dark.has-pill .tab[aria-current="true"].on{color:var(--ink)}
 .tabs.dark .tab:focus-visible{outline-color:var(--paper)}
 #secInput,#secNodes,#secBand{scroll-margin-top:58px}
 
@@ -351,6 +385,7 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
 
 <nav class="tabs" id="tabs" aria-label="页面分节">
   <div class="tabs-in">
+    <span class="tab-pill" id="tabPill" aria-hidden="true"></span>
     <button type="button" class="tab" data-target="secInput" aria-current="true"><i>01</i><span>输入</span></button>
     <button type="button" class="tab" data-target="secNodes"><i>02</i><span>浇水时刻</span></button>
     <button type="button" class="tab" data-target="secBand"><i>03</i><span>倒计时</span></button>
@@ -926,20 +961,102 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
   var btns = Array.prototype.slice.call(bar.querySelectorAll('.tab'));
   var secs = btns.map(function(b){ return document.getElementById(b.getAttribute('data-target')); });
   var cur = 0;
+  var pill = document.getElementById('tabPill');
+  var anims = [], litT = 0, busyT = 0, busy = false, booted = false;
+  var lockTo = -1, lockT = 0;
+  var reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+  function palette(){
+    return bar.classList.contains('dark')
+      ? {ghost:'rgba(249,248,246,.18)', solid:'#f9f8f6'}
+      : {ghost:'rgba(28,28,28,.13)',   solid:'#1c1c1c'};
+  }
+  /* 把色块直接摆到某个标签上（不动画）：初始化、缩放、深浅换肤都走这里 */
+  function seat(b){
+    if(!b || !pill) return;
+    pill.style.height = b.offsetHeight + 'px';
+    pill.style.left   = b.offsetLeft + 'px';
+    pill.style.width  = b.offsetWidth + 'px';
+    pill.style.backgroundColor = palette().solid;
+  }
 
   function mark(i){
     if(i === cur) return;
+    var prev = cur;
     cur = i;
     btns.forEach(function(b,k){
       if(k === i) b.setAttribute('aria-current','true');
       else b.removeAttribute('aria-current');
     });
+    btns.forEach(function(b){ b.classList.remove('on'); });
+
+    if(!booted || !pill){ booted = true; seat(btns[i]); btns[i].classList.add('on'); return; }
+
+    var a = btns[prev], b = btns[i];
+    var cs = getComputedStyle(pill);
+    var l0 = parseFloat(cs.left), w0 = parseFloat(cs.width);
+    if(!isFinite(l0)) l0 = a.offsetLeft;
+    if(!isFinite(w0)) w0 = a.offsetWidth;
+    var l1 = b.offsetLeft, w1 = b.offsetWidth;
+    var pal = palette();
+
+    anims.forEach(function(x){ try{ x.cancel(); }catch(e){} });
+    anims = [];
+    pill.classList.remove('press');
+    pill.classList.remove('pop');
+
+    pill.style.height = b.offsetHeight + 'px';
+    pill.style.left   = l1 + 'px';
+    pill.style.width  = w1 + 'px';
+    pill.style.backgroundColor = pal.solid;
+    /* 拉伸方向跟着运动方向：往右走就从左缘拉长，往左走就从右缘拉长 */
+    pill.style.transformOrigin = (l1 > l0) ? '0% 50%' : '100% 50%';
+
+    if(reduce){ btns[i].classList.add('on'); return; }
+
+    function lerp(x,y,k){ return x + (y-x)*k; }
+
+    /* ① 位移 + 宽度：起步慢、中段冲、越过终点 4.5% 再收回来 */
+    anims.push(pill.animate([
+      {left:l0+'px', width:w0+'px', offset:0, easing:'cubic-bezier(.42,0,.62,1)'},
+      {left:lerp(l0,l1,.60)+'px', width:lerp(w0,w1,.60)+'px', offset:.44, easing:'cubic-bezier(.28,0,.46,1)'},
+      {left:lerp(l0,l1,1.045)+'px', width:w1+'px', offset:.77, easing:'cubic-bezier(.4,0,.4,1)'},
+      {left:l1+'px', width:w1+'px', offset:1}
+    ], {duration:300, easing:'linear', fill:'none'}));
+
+    /* ② 底色：先把墨从原格「抽走」，飞过半程是灰的，落位时再「灌回」原色 */
+    anims.push(pill.animate([
+      {backgroundColor:pal.solid, offset:0, easing:'cubic-bezier(.4,0,.7,1)'},
+      {backgroundColor:pal.ghost, offset:.18, easing:'linear'},
+      {backgroundColor:pal.ghost, offset:.52, easing:'cubic-bezier(.4,0,.5,1)'},
+      {backgroundColor:pal.solid, offset:.9}
+    ], {duration:300, easing:'linear', fill:'none'}));
+
+    /* ③ 果冻：飞行中段横向撑成胶囊，落位那一下先压扁再回弹成原形 */
+    anims.push(pill.animate([
+      {transform:'translateY(-50%) scaleX(1)', offset:0},
+      {transform:'translateY(-50%) scaleX(1.05)', offset:.2},
+      {transform:'translateY(-50%) scaleX(1.2)', offset:.48},
+      {transform:'translateY(-50%) scaleX(.955)', offset:.72},
+      {transform:'translateY(-50%) scaleX(1.025)', offset:.88},
+      {transform:'translateY(-50%) scaleX(1)', offset:1}
+    ], {duration:300, easing:'cubic-bezier(.4,0,.4,1)', fill:'none'}));
+
+    busy = true;
+    clearTimeout(busyT);
+    busyT = setTimeout(function(){ busy = false; }, 330);
+
+    /* 字色压到「墨快灌满」那一刻才翻白，避免灰底白字那一下 */
+    clearTimeout(litT);
+    litT = setTimeout(function(){ if(cur === i) btns[i].classList.add('on'); }, 232);
   }
 
   function go(i){
     var el = secs[i]; if(!el) return;
     var h = bar.offsetHeight;
     var top = el.getBoundingClientRect().top + window.pageYOffset - h + 1;
+    /* 点过之后平滑滚动会一路经过中间那一节，别让滚动监听把高亮拽回来 */
+    lockTo = i; lockT = Date.now() + 900;
     mark(i);
     try { window.scrollTo({top: Math.max(0, top), behavior: 'smooth'}); }
     catch(e){ window.scrollTo(0, Math.max(0, top)); }
@@ -948,10 +1065,16 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
   btns.forEach(function(b,i){
     b.addEventListener('click', function(){ go(i); });
 
-    /* 按压：加 .press 走弹性压缩 + 内阴影；松手换成 .pop 跑一次超调回弹 */
+    /* 按压：加 .press 走弹性压缩 + 内阴影；松手换成 .pop 跑一次超调回弹。
+       底色现在挂在色块上，所以压的必须是色块本身，不能只压按钮（否则字缩、底不动）。 */
     function down(){
       b.classList.remove('pop');
       b.classList.add('press');
+      if(pill && b.getAttribute('aria-current') === 'true'){
+        pill.style.transformOrigin = '50% 50%';
+        pill.classList.remove('pop');
+        pill.classList.add('press');
+      }
     }
     function up(){
       if(!b.classList.contains('press')) return;
@@ -959,6 +1082,12 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
       b.classList.remove('pop');
       void b.offsetWidth;              /* 强制回流，连点也能重播 */
       b.classList.add('pop');
+      if(pill && pill.classList.contains('press')){
+        pill.classList.remove('press');
+        pill.classList.remove('pop');
+        void pill.offsetWidth;
+        pill.classList.add('pop');
+      }
     }
     b.addEventListener('pointerdown', function(e){
       if(e.button !== undefined && e.button !== 0) return;
@@ -988,6 +1117,11 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
     for(var k = 0; k < secs.length; k++){
       if(secs[k] && secs[k].getBoundingClientRect().top <= line) i = k;
     }
+    /* 点击后的锁定：滚到目标为止都不改判，超时或已到位则解锁 */
+    if(lockTo >= 0){
+      if(i === lockTo || Date.now() > lockT) lockTo = -1;
+      else i = lockTo;
+    }
     mark(i);
 
     var band = secs[2];
@@ -997,7 +1131,12 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
       var br = bar.getBoundingClientRect();
       dark = r.top <= br.bottom + 1 && r.bottom > br.top + 1;
     }
-    if(dark !== bar.classList.contains('dark')) bar.classList.toggle('dark', dark);
+    if(dark !== bar.classList.contains('dark')){
+      bar.classList.toggle('dark', dark);
+      if(!busy) seat(btns[cur]);
+    }
+    /* 缩放 / 字体变化后重新贴合当前格（动画进行中不打断） */
+    if(!busy) seat(btns[cur]);
   }
 
   // 同步执行 + 16ms 节流：headless / 后台标签下 rAF 可能不触发，不能只靠 rAF
@@ -1018,7 +1157,16 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
     btns[n].focus(); go(n);
   });
 
+  bar.classList.add('has-pill');
+  seat(btns[0]);
+  btns[0].classList.add('on');
+  if(pill){
+    pill.addEventListener('animationend', function(e){
+      if(e.animationName === 'pillSpring') pill.classList.remove('pop');
+    });
+  }
   sync();
+  booted = true;
 })();
 </script>
 
