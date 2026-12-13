@@ -539,24 +539,35 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
     const e = Math.max(0, W - w);
     const allowed = e + 1e-9 >= T/30;
 
-    /* 能不能浇决定有没有减时：缺口不够 T/30 时按不下浇水，这一趟减时就是 0。
-       水满（e = 0）是另一种情形——水本来就是满的，处在加速里，不需要再浇；
-       而 0 < e < T/30 是「水不满又浇不了」，只能 1:1 自然走完。 */
+    /* 三种状态，三种走法：
+         水满 e = 0        —— 本来就在加速里，remLeft/1.25；
+         够阈值 e ≥ TH     —— 立刻交一趟 e/4（封顶剩余），余下 /1.25；
+         不够 e < TH       —— 先按 1:1 等 (TH − e) 分钟，缺口涨到阈值再交一趟 TH/4，余下 /1.25；
+                              剩余连等待都不够，就自然走完（remLeft ≤ wait）。
+       26m / 水 9h54m 就是第三种：等 18m 到 64m，交 16m，剩下的 8m 被这一趟吃掉。 */
+    const TH = T/30;
     const full = e <= 1e-9;
-    const boost = (allowed || full) ? 1.25 : 1.0;
-    /* 浇一次线：立刻浇，减时 = (W − w)/4，但不超过当前剩余；浇完水满，可浇的钟重新归零 */
-    const cut = allowed ? Math.min(e / 4, R) : 0;
-    const R2 = Math.max(0, R - cut);
 
-    /* 浇水线（左栏）：只按「最后还剩多少」算，不按「已经走过多少」算。
-       先把这一次浇水该减的 e/4 从剩余里扣掉，剩下的 R2 才是真正要走的路，
-       再整体按 1.25 压缩（18m → 14.4m，22h20m → 17h52m，29h20m → 23h28m）。
-       浇不了的时候 boost = 1，走多少算多少（10m 剩水 9h54m → 就是 10 分钟，不是现在）。 */
-    function cost(d){ return d > 1e-9 ? d/boost : 0; }
-    function planAt(rem){
-      return anchor + cost(Math.max(0, R2 - rem))*H;
+    function planFrom(remLeft, ee){
+      if(remLeft <= 1e-9) return 0;
+      if(ee <= 1e-9) return remLeft/1.25;
+      if(ee + 1e-9 >= TH){
+        const c = Math.min(ee/4, remLeft);
+        return (remLeft - c)/1.25;
+      }
+      const wait = TH - ee;
+      if(remLeft <= wait + 1e-9) return remLeft;
+      const c = Math.min(TH/4, remLeft - wait);
+      return wait + (remLeft - wait - c)/1.25;
     }
+    function planAt(rem){ return anchor + planFrom(Math.max(0, R - rem), e)*H; }
     const finish = planAt(0);
+
+    /* 渲染与验算用的中间量 */
+    const wait = (!allowed && !full) ? Math.min(TH - e, R) : 0;
+    const cut = allowed ? Math.min(e/4, R)
+              : (R > wait + 1e-9 ? Math.min(TH/4, R - wait) : 0);
+    const R2 = Math.max(0, R - wait - cut);
 
     /* 不浇线：从不浇水 → 没有任何加速来源，全程 1:1（水干前、干后都是 1:1）。
        旧实现误用 rate（allowed ? 1.25 : 1.0），导致「当前正好能浇」时连不浇也被
@@ -573,7 +584,7 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
       const hit = !passed && R2 - rem <= 1e-6;         /* 一浇就被越过 */
       return {
         frac:d.frac, label:d.label, rem:rem, passed:passed, hit:hit,
-        at: passed ? null : (hit ? anchor : planAt(rem)),
+        at: passed ? null : (hit ? anchor + wait*H : planAt(rem)),
         noWater: passed ? null : Math.min(natAt(rem), noWaterEnd)
       };
     });
@@ -600,12 +611,20 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
        上排四个节点不涉及末次，仍按「一路不浇、全程 1:1」给。 */
     const enoughForLast = R > W + T/12 + 1e-9;
     const lwElapsed = (finish - anchor)/H;
-    const lwSave = !allowed ? 0
-                 : enoughForLast ? T/12
-                 : Math.min((e + lwElapsed)/4, R);
-    const lwTime = enoughForLast ? natEnd - (T/12)*H : finish;
+    let lwSave, lwTime;
+    if(!allowed && !full){
+      /* 够不着阈值：末次就是「等满阈值那一下」，固定减 TH/4，时刻 = 等到的那刻 */
+      lwSave = R > wait + 1e-9 ? TH/4 : 0;
+      lwTime = anchor + wait*H;
+    } else if(enoughForLast){
+      lwSave = T/12;
+      lwTime = natEnd - (T/12)*H;
+    } else {
+      lwSave = Math.min((e + lwElapsed)/4, R);
+      lwTime = finish;
+    }
 
-    S.plan = {T,W,R,w,e,allowed,full,boost,anchor,cut,R2,nodes,finish,lwSave,lwTime,
+    S.plan = {T,W,R,w,e,allowed,full,wait,cut,TH,anchor,R2,nodes,finish,lwSave,lwTime,
               blocked: !allowed && !full,
               natEnd,noWaterEnd,chain,need:cut,shown:e/4};
   }
@@ -664,9 +683,6 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
       let when;
       if(n.passed){
         when = '<span class="t">已达成</span>';
-      } else if(n.hit){
-        when = '<span class="day">现在</span><span class="t num">'+bjHM(p.anchor)+'</span>'
-             + '<span class="eta num" data-eta="'+i+'" style="opacity:.4">已到达</span>';
       } else {
         when = '<span class="day">'+bjDay(n.at)+'</span><span class="t num">'+bjHM(n.at)+'</span>'
              + '<span class="eta num" data-eta="'+i+'">—</span>';
@@ -689,7 +705,7 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
 
     const ch = el('chain');
     if(p.blocked){
-      ch.innerHTML = '<div class="chain-empty">此刻浇不了：缺口 '+hm(p.e*60)+'，还差 '+hm((p.T/30 - p.e)*60)+' 到阈值。</div>';
+      ch.innerHTML = '<div class="chain-empty">还差 '+hm((p.TH - p.e)*60)+' 到阈值，到点浇一趟减 '+hm(p.TH/4*60)+'。</div>';
     } else if(!p.chain.length){
       ch.innerHTML = '<div class="chain-empty">已到 0，无需再浇。</div>';
     } else {
@@ -709,12 +725,16 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
     }
 
     el('chainTail').textContent = p.blocked
-      ? '水不满又不到阈值，这一趟只能自然走完，全程 1:1。'
+      ? (p.R > p.wait + 1e-9
+          ? '先按 1:1 等 '+hm(p.wait*60)+' 到阈值，再浇一趟减 '+hm(p.TH/4*60)+'。'
+          : '等不到阈值就熟了，这一趟自然走完。')
       : (p.chain.length === 1 && p.chain[0].k === 0)
         ? '现在浇满一次 '+hm(p.W*60)+'，水能撑到 0 之后。'
         : '每次浇满撑一次 '+hm(p.W*60)+'，末次浇完，水正好在 0 干涸。';
 
-    el('waterCount').textContent = p.blocked ? '0 次' : (p.chain.length||0)+' 次';
+    el('waterCount').textContent = p.blocked
+      ? (p.R > p.wait + 1e-9 ? '1 次' : '0 次')
+      : (p.chain.length||0)+' 次';
     el('finishAt').textContent = S.R <= 1e-6 ? '已完成' : bjDay(p.finish)+' '+bjHM(p.finish);
 
     tick();
@@ -733,7 +753,7 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
     p.nodes.forEach((n,i)=>{
       const e2 = document.querySelector('[data-eta="'+i+'"]');
       if(!e2) return;
-      if(n.passed || n.hit){ e2.textContent = '已到达'; e2.style.opacity='.4'; return; }
+      if(n.passed){ e2.textContent = '已达成'; e2.style.opacity='.4'; return; }
       const d = n.at - now;
       /* 1 小时内精确到秒；最后一秒才落「已到达」 */
       if(d > 1000){
