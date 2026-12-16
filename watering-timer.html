@@ -165,7 +165,16 @@ h1 span{display:block}
 
 .prow{display:grid; grid-template-columns:96px 1fr; gap:28px; align-items:start; padding:22px 0; border-top:1px solid var(--rule)}
 .pl{font-size:10px; letter-spacing:.2em; text-transform:uppercase; color:var(--graphite); padding-top:10px; white-space:nowrap}
-.pl i{display:inline; font-style:normal; font-family:var(--serif); font-size:12px; letter-spacing:.06em; color:var(--t25); margin-left:7px}
+.pl i{display:inline-block; font-style:normal; font-family:var(--serif); font-size:12px; letter-spacing:.06em; color:var(--t25); margin-left:7px; width:1.05em}
+/* 栏头「输入」和左栏三个标签都按四个汉字宽对齐：
+   四字标签撑满 4.6em（4 字 + 3 个 .2em 间隙），二/三字标签两端对齐到同一宽度，
+   即 输…入 / 总…时…间 / 当前剩余 / 水分维持，右缘一致。 */
+.jt,.pl-t{display:inline-block; width:4.6em; letter-spacing:0; white-space:nowrap;
+  text-align:justify; text-align-last:justify}
+/* 栏头「输入」占四字宽但不拉伸：两个字在这四字宽里居中（text-indent 抵掉末字后的字距，视觉居中） */
+.ph .t.jt{text-align:center; text-align-last:auto; letter-spacing:.22em; text-indent:.22em}
+/* T R w 跟在定宽文字块后面，起点统一为「4.6em + 7px」，三者竖着对齐 */
+.prow .pl{display:block}
 
 /* segmented T — 选中的用墨色 + 一条 2px 陈玫下划线 */
 .seg{display:flex; gap:36px; align-items:baseline}
@@ -418,12 +427,12 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
 
     <div data-page-node-id="ufZxRTxtaH8JzSFdLZ3mO5" class="panel">
       <div data-page-node-id="hgJkcp5MNtp2hpBhlnXt7a" class="ph">
-        <span data-page-node-id="JR31GE0GOxxdGgCAqWAVwq" class="t">输入</span>
+        <span data-page-node-id="JR31GE0GOxxdGgCAqWAVwq" class="t jt">输入</span>
         <span data-page-node-id="0W44nw2s0gI5Z78BsDn3gK" class="r">基准<b data-page-node-id="6zRX4Jjw2oFu6fL1oLvkXI" id="snapAt">—</b></span>
       </div>
 
       <div data-page-node-id="R6mhTGfJMpuoHL67bH58uL" class="prow">
-        <div data-page-node-id="JwgBwsZIbSX0218kwmoESA" class="pl">总时间<i data-page-node-id="LtM0SzHEQqtYAcUSQZ2h0B">T</i></div>
+        <div data-page-node-id="JwgBwsZIbSX0218kwmoESA" class="pl"><span class="pl-t">总时间</span><i data-page-node-id="LtM0SzHEQqtYAcUSQZ2h0B">T</i></div>
         <div data-page-node-id="rGkXLnKV6xLIPeBTMrfHvb" class="seg" id="segT">
           <button data-page-node-id="AvHe55suwvILMAkQv8CF8t" data-t="32" aria-pressed="true">32h</button>
           <button data-page-node-id="ZrzEYPGjCNN0dqAxSOwMrc" data-t="16" aria-pressed="false">16h</button>
@@ -432,7 +441,7 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
       </div>
 
       <div data-page-node-id="aAjIIQUFUMhyofo6JAPEkC" class="prow">
-        <div data-page-node-id="cVA4YZq04U07aMmfwKo9p0" class="pl">当前剩余<i data-page-node-id="r73u53vnuBwgeakVfRnFRN">R</i></div>
+        <div data-page-node-id="cVA4YZq04U07aMmfwKo9p0" class="pl"><span class="pl-t">当前剩余</span><i data-page-node-id="r73u53vnuBwgeakVfRnFRN">R</i></div>
         <div data-page-node-id="cVQfDUTYya2UZmYr4TTWeT" class="row">
           <div data-page-node-id="fY3eBmc1yn4qggxeRfjJqH" class="fields">
             <div data-page-node-id="sXIGOXF7iZl1UudX73m3Fi" class="fld">
@@ -453,7 +462,7 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
       </div>
 
       <div data-page-node-id="YBGXeWBwS6mRgXFTi8eOtq" class="prow">
-        <div data-page-node-id="Pr0eHoHtJscmRw930EshoM" class="pl">水分维持<i data-page-node-id="OfOAnhR5gU2E2CdyOyfJGd">w</i></div>
+        <div data-page-node-id="Pr0eHoHtJscmRw930EshoM" class="pl"><span class="pl-t">水分维持</span><i data-page-node-id="OfOAnhR5gU2E2CdyOyfJGd">w</i></div>
         <div data-page-node-id="gJwvdlfr0ZQfA1aqkXTCav" class="row">
           <div data-page-node-id="25mnVuGcSbj7JgxQDILxI2" class="fields">
             <div data-page-node-id="V61FBNysEi3dHBRZ9PmlF9" class="fld">
@@ -615,8 +624,14 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
   }
   function writeFields(){
     const r = Math.round(S.R*60), w = Math.round(S.w*60);
-    el('rH').value = Math.floor(r/60); el('rM').value = pad(r%60);
-    el('wH').value = Math.floor(w/60); el('wM').value = pad(w%60);
+    /* 值没变就别赋值：对 input 重新赋 value 会把光标和选区打到末尾，
+       Enter 刚选中的「分」会被迟到的 blur 写回冲掉 */
+    const put = (id, v) => { const e = el(id), s = String(v); if(e.value !== s) e.value = s; };
+    put('rH', Math.floor(r/60)); put('rM', pad(r%60));
+    put('wH', Math.floor(w/60)); put('wM', pad(w%60));
+  }
+  function selectAll(t){
+    try{ t.select(); t.setSelectionRange(0, t.value.length); }catch(_){}
   }
 
   function buildPlan(){
@@ -949,7 +964,9 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
     });
   });
 
-  /* Enter 串联：时 → 分 → 时 → 分 → 回到起点；焦点落地即全选，键入直接替换 */
+  /* Enter 串联：时 → 分 → 时 → 分 → 回到起点；焦点落地即全选，键入直接替换。
+     选区要在事件循环末尾再兜一次：有的浏览器把上一个框的 blur 排到 focus 之后，
+     迟到的 writeFields 会把刚设的选区收回末尾（writeFields 现已跳过同值写入）。 */
   const ORDER = ['rH','rM','wH','wM'];
   ORDER.forEach((id,i)=>{
     el(id).addEventListener('keydown', e=>{
@@ -957,8 +974,12 @@ footer{border-top:1px solid var(--rule); margin-top:88px; padding:28px 0 64px}
       e.preventDefault();
       readFields(); writeFields();
       const next = el(ORDER[(i+1) % ORDER.length]);
-      next.focus(); next.select();
+      next.focus();
+      selectAll(next);
       S.anchor = Date.now(); buildPlan(); render();
+      const again = ()=>{ if(document.activeElement === next && next.selectionStart === next.selectionEnd) selectAll(next); };
+      setTimeout(again, 0);
+      requestAnimationFrame(again);
     });
   });
 
